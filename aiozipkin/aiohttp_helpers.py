@@ -34,7 +34,8 @@ from .helpers import (
     CLIENT,
     SERVER,
     TraceContext,
-    make_context,
+    _is_valid_context,
+    _make_context,
     parse_debug_header,
     parse_sampled_header,
 )
@@ -80,12 +81,15 @@ def _set_remote_endpoint(span: SpanAbc, request: Request) -> None:
 def _get_span(request: Request, tracer: Tracer) -> SpanAbc:
     # builds span from incoming request, if no context found, create
     # new span
-    context = make_context(request.headers)
+    context = _make_context(request.headers)
 
     if context is None:
         sampled = parse_sampled_header(request.headers)
         debug = parse_debug_header(request.headers)
         span = tracer.new_trace(sampled=sampled, debug=debug)
+    elif not _is_valid_context(context):
+        # do not join invalid ids, but keep the parsed sampled and debug flags
+        span = tracer.new_trace(sampled=context.sampled, debug=context.debug)
     else:
         span = tracer.join_span(context)
     return span

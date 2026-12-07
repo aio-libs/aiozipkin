@@ -1,0 +1,1 @@
+Validate inbound trace headers and ignore invalid trace IDs, span IDs and parent IDs instead of forwarding them to the collector, which would reject the entire batch. Lowercase IDs in ``X-B3-*`` headers to match the existing ``b3`` header behavior.

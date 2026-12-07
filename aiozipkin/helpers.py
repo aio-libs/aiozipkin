@@ -1,3 +1,4 @@
+import re
 import time
 from typing import Any, Dict, List, NamedTuple, Optional
 
@@ -21,6 +22,9 @@ SAMPLED_ID_HEADER = "X-B3-Sampled"
 SINGLE_HEADER = "b3"
 DELIMITER = "-"
 DEBUG_MARKER = "d"
+
+_TRACE_ID_RE = re.compile("[0-9a-f]{16}|[0-9a-f]{32}")
+_SPAN_ID_RE = re.compile("[0-9a-f]{16}")
 
 
 class _TraceContext(NamedTuple):
@@ -168,12 +172,21 @@ def _parse_single_header(headers: Headers) -> Optional[TraceContext]:
     return context
 
 
-def make_context(headers: Headers) -> Optional[TraceContext]:
-    """Converts available headers to TraceContext, if headers mapping does
-    not contain zipkin headers, function returns None.
-    """
-    # TODO: add validation for trace_id/span_id/parent_id
+def _is_valid_context(context: Optional[TraceContext]) -> bool:
+    return (
+        context is not None
+        and _TRACE_ID_RE.fullmatch(context.trace_id) is not None
+        and _SPAN_ID_RE.fullmatch(context.span_id) is not None
+        and int(context.trace_id, 16) != 0
+        and int(context.span_id, 16) != 0
+        and (
+            context.parent_id is None
+            or _SPAN_ID_RE.fullmatch(context.parent_id) is not None
+        )
+    )
 
+
+def _make_context(headers: Headers) -> Optional[TraceContext]:
     # normalize header names just in case someone passed regular dict
     # instead dict with case insensitive keys
     headers = {k.lower(): v for k, v in headers.items()}
@@ -185,19 +198,31 @@ def make_context(headers: Headers) -> Optional[TraceContext]:
     if not (has_b3_single or has_b3):
         return None
 
+    context: Optional[TraceContext]
     if has_b3:
         debug = parse_debug_header(headers)
         sampled = debug if debug else parse_sampled_header(headers)
+        parent_id = headers.get(PARENT_ID_HEADER.lower()) or None
         context = TraceContext(
-            trace_id=headers[TRACE_ID_HEADER.lower()],
-            parent_id=headers.get(PARENT_ID_HEADER.lower()),
-            span_id=headers[SPAN_ID_HEADER.lower()],
+            trace_id=headers[TRACE_ID_HEADER.lower()].lower(),
+            parent_id=parent_id.lower() if parent_id is not None else None,
+            span_id=headers[SPAN_ID_HEADER.lower()].lower(),
             sampled=sampled,
             debug=debug,
             shared=False,
         )
-        return context
-    return _parse_single_header(headers)
+    else:
+        context = _parse_single_header(headers)
+    return context
+
+
+def make_context(headers: Headers) -> Optional[TraceContext]:
+    """Converts available headers to TraceContext, if headers mapping does
+    not contain zipkin headers, or they hold an invalid id, function
+    returns None.
+    """
+    context = _make_context(headers)
+    return context if _is_valid_context(context) else None
 
 
 OptKeys = Optional[List[str]]

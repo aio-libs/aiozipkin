@@ -1,5 +1,5 @@
 import asyncio
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 from unittest.mock import Mock, patch
 
 import pytest
@@ -50,6 +50,46 @@ async def test_middleware_with_default_transport(
     span = az.request_span(req_noop)
     assert span
     assert len(fake_transport.records) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "headers,sampled,debug",
+    [
+        ({"b3": "garbage-41baf1be2fb9bfc5-0"}, False, False),
+        ({"b3": "garbage-41baf1be2fb9bfc5-d"}, True, True),
+        (
+            {
+                "X-B3-TraceId": "garbage",
+                "X-B3-SpanId": "41baf1be2fb9bfc5",
+                "X-B3-Sampled": "0",
+            },
+            False,
+            False,
+        ),
+    ],
+)
+async def test_middleware_invalid_id_keeps_sampling(
+    tracer: az.Tracer,
+    fake_transport: Any,
+    headers: Dict[str, str],
+    sampled: bool,
+    debug: bool,
+) -> None:
+    app = web.Application()
+    az.setup(app, tracer)
+
+    async def handler(request: web.Request) -> web.StreamResponse:
+        return web.Response(body=b"data")
+
+    req = make_mocked_request("GET", "/", headers=headers, app=app)
+    middleware = middleware_maker()
+    await middleware(req, handler)
+    span = az.request_span(req)
+    assert span.context.trace_id != "garbage"
+    assert span.context.sampled is sampled
+    assert span.context.debug is debug
+    assert len(fake_transport.records) == int(sampled)
 
 
 @pytest.mark.asyncio
