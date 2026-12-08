@@ -114,7 +114,7 @@ def parse_sampled_header(headers: Headers) -> OptBool:
 
 
 def parse_debug_header(headers: Headers) -> bool:
-    return True if headers.get(FLAGS_HEADER, "0") == "1" else False
+    return True if headers.get(FLAGS_HEADER.lower(), "0") == "1" else False
 
 
 def _parse_parent_id(parts: List[str]) -> OptStr:

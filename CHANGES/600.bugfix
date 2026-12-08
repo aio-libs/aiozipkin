@@ -1,0 +1,1 @@
+Fixed ``X-B3-Flags`` never being read, so debug was always off.

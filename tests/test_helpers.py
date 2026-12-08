@@ -84,6 +84,16 @@ def test_make_context(trace_context: TraceContext) -> None:
     assert context is None
 
 
+def test_make_context_debug_flag(trace_context: TraceContext) -> None:
+    headers = {
+        "X-B3-TraceId": trace_context.trace_id,
+        "X-B3-SpanId": trace_context.span_id,
+        "X-B3-Flags": "1",
+    }
+    context = make_context(headers)
+    assert context == trace_context._replace(debug=True)
+
+
 def test_make_context_single_header(
     trace_context: TraceContext, other_trace_context: TraceContext
 ) -> None:
