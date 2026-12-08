@@ -181,3 +181,46 @@ async def test_middleware_cleanup_app(tracer: az.Tracer) -> None:
         app.freeze()
         await app.cleanup()
         assert mocked_close.call_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_ids", [False, True])
+@pytest.mark.parametrize(
+    "b3,sample_rate,sampled,debug",
+    [
+        ("0", 1.0, False, False),
+        ("1", 0.0, True, False),
+        ("d", 0.0, True, True),
+    ],
+)
+async def test_middleware_b3_sampling_state_only(
+    fake_transport: Any,
+    with_ids: bool,
+    b3: str,
+    sample_rate: float,
+    sampled: bool,
+    debug: bool,
+) -> None:
+    sampler = az.Sampler(sample_rate=sample_rate)
+    tracer = az.Tracer(fake_transport, sampler, az.create_endpoint("test_service"))
+    app = web.Application()
+    az.setup(app, tracer)
+
+    async def handler(request: web.Request) -> web.StreamResponse:
+        return web.Response(body=b"data")
+
+    headers = {"b3": b3}
+    if with_ids:
+        # b3 wins over a contradicting X-B3-Sampled, the X-B3 ids are kept
+        headers["X-B3-TraceId"] = "6f9a20b5092fa5e144fd15cc31141cd4"
+        headers["X-B3-SpanId"] = "41baf1be2fb9bfc5"
+        headers["X-B3-Sampled"] = "0" if sampled else "1"
+    req = make_mocked_request("GET", "/", headers=headers, app=app)
+    middleware = middleware_maker()
+    await middleware(req, handler)
+    span = az.request_span(req)
+    if with_ids:
+        assert span.context.trace_id == headers["X-B3-TraceId"]
+    assert span.context.sampled is sampled
+    assert span.context.debug is debug
+    assert len(fake_transport.records) == int(sampled)

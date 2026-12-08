@@ -32,7 +32,9 @@ from aiohttp.web import (
 from .constants import HTTP_METHOD, HTTP_PATH, HTTP_ROUTE, HTTP_STATUS_CODE
 from .helpers import (
     CLIENT,
+    DEBUG_MARKER,
     SERVER,
+    SINGLE_HEADER,
     TraceContext,
     make_context,
     parse_debug_header,
@@ -81,10 +83,17 @@ def _get_span(request: Request, tracer: Tracer) -> SpanAbc:
     # builds span from incoming request, if no context found, create
     # new span
     context = make_context(request.headers)
+    sampled = parse_sampled_header(request.headers)
+    debug = parse_debug_header(request.headers)
+    # b3 header with only the sampling state: "0", "1" or "d"
+    b3 = request.headers.get(SINGLE_HEADER, "").lower()
+    if b3 in ("0", "1", DEBUG_MARKER):
+        debug = b3 == DEBUG_MARKER
+        sampled = debug or b3 == "1"
+        if context is not None:
+            context = context._replace(sampled=sampled, debug=debug)
 
     if context is None:
-        sampled = parse_sampled_header(request.headers)
-        debug = parse_debug_header(request.headers)
         span = tracer.new_trace(sampled=sampled, debug=debug)
     else:
         span = tracer.join_span(context)
